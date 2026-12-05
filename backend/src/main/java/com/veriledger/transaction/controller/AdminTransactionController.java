@@ -1,0 +1,29 @@
+package com.veriledger.transaction.controller;
+
+import com.veriledger.common.response.ApiResponse;
+import com.veriledger.transaction.dto.TransactionResponse;
+import com.veriledger.transaction.service.TransactionService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/admin/transactions")
+@PreAuthorize("hasRole('ADMIN')")
+public class AdminTransactionController {
+
+    private final TransactionService transactionService;
+
+    public AdminTransactionController(TransactionService transactionService) {
+        this.transactionService = transactionService;
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<TransactionResponse>>> getAllTransactions() {
+        return ResponseEntity.ok(ApiResponse.ok(transactionService.getAllTransactions()));
+    }
+}
