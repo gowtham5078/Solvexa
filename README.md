@@ -1,85 +1,85 @@
 # VeriLedger
 
-Privacy-preserving financial solvency verification platform built with a double-entry financial ledger, designed for fintech platforms and Banking-as-a-Service (BaaS) providers.
+Privacy-preserving financial solvency verification platform built with double-entry accounting, PostgreSQL immutability controls, Apache Kafka outbox messaging, Ed25519 bank attestations, Poseidon BN254 Merkle Sum Trees, Groth16 zero-knowledge proofs (`circom` + `snarkjs`), React/TypeScript portals, and Prometheus/Grafana monitoring.
+
+Detailed cryptographic, schema, API, and threat-model documentation lives in [docs/ARCHITECTURE_AND_SECURITY.md](docs/ARCHITECTURE_AND_SECURITY.md).
 
 ## Architecture Overview
 
-VeriLedger uses a modular monolithic Spring Boot backend and a React + TypeScript frontend:
-
 ```text
 VeriLedger/
-├── backend/                  # Spring Boot 3.5 (Java 21 target, Maven)
-│   └── src/main/java/com/veriledger/
-│       ├── config/           # Security & CORS configuration
-│       ├── common/           # Shared responses, exceptions, health endpoint
-│       ├── identity/         # Auth, JWT, user management (Milestone 2)
-│       ├── account/          # Customer account management (Milestone 2)
-│       ├── transaction/      # Deposits, withdrawals, transfers (Milestone 3)
-│       └── ledger/           # Double-entry postings & reconciliation (Milestone 4)
-└── frontend/                 # React + TypeScript + Vite + Axios + React Router
-    └── src/
-        ├── api/              # Axios client
-        ├── components/       # Shared UI layout & route guards
-        ├── pages/            # Application pages
-        ├── routes/           # React Router configuration
-        └── types/            # Shared API TypeScript interfaces
+├── backend/                  # Spring Boot 3.5 (Java 21, Maven, Flyway V1–V14, Actuator/Prometheus)
+├── bank-simulator/           # Standalone Ed25519 custody bank simulator (Node.js)
+├── zk-engine/                # Circom 2.2.3 circuit (solvency.circom) + snarkjs Groth16 prover/verifier
+├── frontend/                 # React 19 + TypeScript + Vite portals (Customer, Admin, Auditor, Verifier)
+├── monitoring/               # Prometheus scrape config & Grafana provisioning/dashboard
+├── docs/                     # Architecture, cryptography, and API specification
+└── docker-compose.yml        # Full-stack deployment (Postgres, Kafka, Backend, Frontend, Bank, Prometheus, Grafana)
 ```
 
 ## Prerequisites
 
-- **Java 21+** (configured with `--release 21` in `backend/pom.xml`)
-- **Apache Maven 3.9+**
-- **Node.js 20+** and **npm 10+**
-- **PostgreSQL 16+** (required starting Milestone 2)
+- **Local Development:** Java 21+, Maven 3.9+, Node.js 20+, PostgreSQL 16+, Apache Kafka 3.9+, Redis 7.x, `circom` 2.2+ (or Docker Engine for full Compose stack)
+- **Containerized Deployment:** Docker & Docker Compose v2
 
-> **Windows Note:** Ensure `JAVA_HOME` points to a Java 21+ JDK and both `%JAVA_HOME%\bin` and Maven's `bin` directory are on your `PATH`.
+## Quick Start
 
-## Environment Configuration
-
-Copy the root template `.env.example` or `frontend/.env.example` and configure environment variables instead of hardcoding secrets:
-
-| Variable | Description | Milestone 1 Default |
-| --- | --- | --- |
-| `SERVER_PORT` | Backend HTTP port | `8080` |
-| `DB_URL` | PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/veriledger` |
-| `DB_USERNAME` | PostgreSQL username | `veriledger` |
-| `DB_PASSWORD` | PostgreSQL password | *(empty)* |
-| `FLYWAY_ENABLED` | Enable Flyway migrations | `false` (enabled in Milestone 2) |
-| `JPA_DDL_AUTO` | Hibernate schema validation mode | `none` (`validate` in Milestone 2) |
-| `DB_HEALTH_ENABLED` | Include DB check in `/actuator/health` | `false` (enabled in Milestone 2) |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173` |
-| `JWT_SECRET` | Signing secret for JWTs (Milestone 2+) | *(empty)* |
-| `JWT_EXPIRATION_MS` | JWT validity duration in ms | `86400000` |
-| `VITE_API_BASE_URL` | Backend base URL used by Axios | `http://localhost:8080` |
-
-## Running the Project
-
-### Backend
+### Option A — Full Docker Compose Stack (Step 12.5 & 12.6)
 
 ```bash
-cd backend
-mvn test
-mvn spring-boot:run
+docker compose up --build
 ```
 
-Verify backend health endpoints:
-- `GET http://localhost:8080/api/v1/health`
-- `GET http://localhost:8080/actuator/health`
+Exposed services:
+- Frontend UI: `http://localhost:5173`
+- Backend API & Prometheus Metrics: `http://localhost:8080/api/v1/health`, `http://localhost:8080/actuator/prometheus`
+- Bank Simulator: `http://localhost:8090/health`
+- Kafka UI: `http://localhost:8085`
+- Prometheus: `http://localhost:9090`
+- Grafana Dashboard (`admin` / `admin`): `http://localhost:3000`
 
-### Frontend
+### Option B — Local Services
 
-```bash
-cd frontend
-npm install
-npm run build
-npm run dev
-```
+1. **ZK Engine:**
+   ```bash
+   cd zk-engine
+   npm install
+   npm run compile
+   npm test
+   ```
+2. **Bank Simulator:**
+   ```bash
+   cd bank-simulator
+   npm test
+   node src/server.mjs
+   ```
+3. **Backend:**
+   ```bash
+   cd backend
+   mvn test
+   mvn spring-boot:run
+   ```
+4. **Frontend:**
+   ```bash
+   cd frontend
+   npm install
+   npm test
+   npm run build
+   npm run dev
+   ```
 
-Open `http://localhost:5173` in your browser.
-
-## Milestone Progress
+## Milestone Progress (1–13 Complete)
 
 - [x] **Milestone 1**: Project initialization and development environment
 - [x] **Milestone 2**: PostgreSQL, Flyway, identity, JWT authentication, and account management
 - [x] **Milestone 3**: Financial transaction engine (deposit, withdrawal, transfer)
-- [ ] **Milestone 4**: Double-entry ledger, balance derivation, and reconciliation
+- [x] **Milestone 4**: Double-entry ledger, balance derivation, immutability controls, hash-chained audit logs, and reconciliation
+- [x] **Milestone 5**: Kafka, transactional outbox, and idempotent consumers with retry & dead-letter handling
+- [x] **Milestone 6**: Reconciliation, ledger-watermark snapshots, immutability controls, and population completeness checks
+- [x] **Milestone 7**: Independent auditor workflow, completeness evidence, and external WORM anchoring
+- [x] **Milestone 8**: Bank simulator and Ed25519 bank asset attestation verification
+- [x] **Milestone 9**: Poseidon BN254 Merkle Sum Tree, inclusion proofs, and external anchor comparison
+- [x] **Milestone 10**: Zero-knowledge Groth16 solvency proof engine (`zk-engine` Circom + snarkjs) and circuit/vkey versioning
+- [x] **Milestone 11**: Role-based React/TypeScript dashboards (Customer, Admin, Auditor, Independent Verifier), security hardening, and testing
+- [x] **Milestone 12**: End-to-end accounting/solvency/anti-tampering test matrix, Docker Compose stack, Prometheus/Grafana monitoring, and documentation
+- [x] **Milestone 13**: Redis integration, dashboard summary caching with post-commit invalidation, atomic Lua API rate limiting, and async ZK proof job status tracking (`proof:job:{jobId}`)
