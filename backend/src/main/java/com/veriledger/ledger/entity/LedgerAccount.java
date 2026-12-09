@@ -94,6 +94,10 @@ public class LedgerAccount {
         return status;
     }
 
+    public void setStatus(LedgerAccountStatus status) {
+        this.status = status;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

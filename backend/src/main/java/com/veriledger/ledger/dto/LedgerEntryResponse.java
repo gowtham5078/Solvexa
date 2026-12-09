@@ -18,7 +18,8 @@ public record LedgerEntryResponse(
         EntrySide entrySide,
         long amountMinor,
         String currency,
-        Instant createdAt
+        Instant createdAt,
+        Instant postedAt
 ) {
     public static LedgerEntryResponse from(LedgerEntry entry) {
         var ledgerAccount = entry.getLedgerAccount();
@@ -33,8 +34,9 @@ public record LedgerEntryResponse(
                 owner != null ? owner.getAccountNumber() : null,
                 entry.getEntrySide(),
                 entry.getAmountMinor(),
-                ledgerAccount.getCurrency(),
-                entry.getCreatedAt()
+                entry.getCurrency() != null ? entry.getCurrency() : ledgerAccount.getCurrency(),
+                entry.getCreatedAt(),
+                entry.getPostedAt()
         );
     }
 }

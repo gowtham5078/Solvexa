@@ -1,52 +1,35 @@
-import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { AlertBanner } from './AlertBanner';
+import { Navbar } from './Navbar';
+import { Sidebar } from './Sidebar';
 
 interface LayoutProps {
   children: ReactNode;
 }
 
 export function Layout({ children }: LayoutProps) {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
+  const { user } = useAuth();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <Link to="/" className="brand">
-          VeriLedger
-        </Link>
-        <nav className="nav-links">
-          <Link to="/">Overview</Link>
-          {!user && (
-            <>
-              <Link to="/login">Login</Link>
-              <Link to="/register">Register</Link>
-            </>
+      <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
+      <div className="app-body">
+        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <main className="app-main">
+          {user?.mustChangePassword && (
+            <div style={{ marginBottom: '1rem' }}>
+              <AlertBanner tone="warn" title="Password update recommended">
+                Your account was provisioned with a temporary password.{' '}
+                <Link to="/profile">Update your password in Profile & Security</Link>.
+              </AlertBanner>
+            </div>
           )}
-          {user && (user.role === 'CUSTOMER' || user.role === 'ADMIN') && (
-            <>
-              <Link to="/dashboard">Dashboard</Link>
-              <Link to="/deposit">Deposit</Link>
-              <Link to="/withdraw">Withdraw</Link>
-              <Link to="/transfer">Transfer</Link>
-              <Link to="/transactions">History</Link>
-            </>
-          )}
-          {user && user.role === 'ADMIN' && <Link to="/admin">Admin</Link>}
-          {user && (
-            <button type="button" className="nav-button" onClick={handleLogout}>
-              Logout ({user.name})
-            </button>
-          )}
-        </nav>
-      </header>
-      <main className="app-main">{children}</main>
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

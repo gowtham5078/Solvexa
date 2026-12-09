@@ -1,15 +1,22 @@
 # Solvexa (formerly VeriLedger)
 
-Privacy-preserving financial solvency verification platform built with immutable double-entry accounting, PostgreSQL immutability triggers (`Flyway V1–V15`), Apache Kafka transactional outbox messaging, Redis caching & JWT session revocation, Ed25519 bank reserve attestations, Poseidon BN254 Merkle Sum Trees, Groth16 zero-knowledge proofs (`circom` + `snarkjs`), role-isolated React/TypeScript enterprise workspaces, and Prometheus/Grafana observability.
+Privacy-preserving financial solvency verification platform built with immutable double-entry accounting, PostgreSQL immutability triggers (`Flyway V1–V18`), Apache Kafka transactional outbox messaging with worker claim leases, Redis caching & JWT `token_version` revocation, Ed25519 bank reserve attestations, Poseidon BN254 Merkle Sum Trees, Groth16 zero-knowledge proofs (`circom` + `snarkjs`), role-isolated React/TypeScript enterprise workspaces, Terraform AWS IaC, and Prometheus/Grafana observability.
 
 ## Documentation Index
 
 - Architecture Overview: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Detailed Security & Cryptography: [docs/ARCHITECTURE_AND_SECURITY.md](docs/ARCHITECTURE_AND_SECURITY.md)
-- Codebase Implementation Audit: [docs/IMPLEMENTATION_AUDIT.md](docs/IMPLEMENTATION_AUDIT.md)
+- Security Architecture & Controls: [docs/SECURITY.md](docs/SECURITY.md)
+- Threat Model & Trust Boundaries: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- Database Architecture (`V1–V18`): [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md)
+- Financial Integrity & Double-Entry: [docs/FINANCIAL_INTEGRITY.md](docs/FINANCIAL_INTEGRITY.md)
+- Merkle Sum Tree Architecture & Benchmarks: [docs/MERKLE_SUM_TREE.md](docs/MERKLE_SUM_TREE.md) · [docs/SCALABILITY_BENCHMARK.md](docs/SCALABILITY_BENCHMARK.md)
+- Zero-Knowledge Proof Architecture & Scaling: [docs/ZK_PROOF_ARCHITECTURE.md](docs/ZK_PROOF_ARCHITECTURE.md) · [docs/ZK_SCALABILITY_REPORT.md](docs/ZK_SCALABILITY_REPORT.md)
+- Bank Attestation & Key Lifecycle: [docs/BANK_ATTESTATION.md](docs/BANK_ATTESTATION.md)
 - Role-Based Access Control Matrix: [docs/ROLE_ACCESS_MATRIX.md](docs/ROLE_ACCESS_MATRIX.md)
 - REST API Reference: [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md)
-- Verification & Testing Report: [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md)
+- Deployment, Infrastructure & Monitoring: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) · [docs/MONITORING.md](docs/MONITORING.md)
+- Backup, Recovery & Incident Response: [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md) · [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)
+- Verification & Production Readiness: [docs/TESTING.md](docs/TESTING.md) · [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md)
 
 ## Repository Layout
 

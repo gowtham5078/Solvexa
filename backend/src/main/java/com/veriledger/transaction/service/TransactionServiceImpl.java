@@ -3,11 +3,16 @@ package com.veriledger.transaction.service;
 import com.veriledger.account.entity.Account;
 import com.veriledger.account.entity.AccountStatus;
 import com.veriledger.account.repository.AccountRepository;
+import com.veriledger.audit.service.AuditService;
 import com.veriledger.common.exception.BusinessException;
 import com.veriledger.common.exception.ResourceNotFoundException;
+import com.veriledger.common.response.PagedResponse;
+import com.veriledger.events.model.KafkaTopics;
+import com.veriledger.events.outbox.OutboxService;
 import com.veriledger.identity.entity.Role;
 import com.veriledger.identity.entity.User;
 import com.veriledger.identity.repository.UserRepository;
+import com.veriledger.ledger.dto.JournalLine;
 import com.veriledger.ledger.entity.EntrySide;
 import com.veriledger.ledger.entity.LedgerAccount;
 import com.veriledger.ledger.entity.LedgerAccountStatus;
@@ -15,6 +20,9 @@ import com.veriledger.ledger.entity.LedgerAccountType;
 import com.veriledger.ledger.entity.LedgerEntry;
 import com.veriledger.ledger.repository.LedgerAccountRepository;
 import com.veriledger.ledger.repository.LedgerEntryRepository;
+import com.veriledger.ledger.service.LedgerService;
+import com.veriledger.redis.DashboardCacheInvalidator;
+import com.veriledger.transaction.dto.CustomerTransactionSummaryResponse;
 import com.veriledger.transaction.dto.DepositRequest;
 import com.veriledger.transaction.dto.TransactionResponse;
 import com.veriledger.transaction.dto.TransferRequest;
@@ -26,16 +34,24 @@ import com.veriledger.transaction.repository.TransactionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -51,7 +67,11 @@ public class TransactionServiceImpl implements TransactionService {
     private final UserRepository userRepository;
     private final LedgerAccountRepository ledgerAccountRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final LedgerService ledgerService;
+    private final AuditService auditService;
+    private final OutboxService outboxService;
     private final TransactionTemplate transactionTemplate;
+    private final DashboardCacheInvalidator cacheInvalidator;
 
     public TransactionServiceImpl(
             TransactionRepository transactionRepository,
@@ -59,13 +79,21 @@ public class TransactionServiceImpl implements TransactionService {
             UserRepository userRepository,
             LedgerAccountRepository ledgerAccountRepository,
             LedgerEntryRepository ledgerEntryRepository,
-            TransactionTemplate transactionTemplate) {
+            LedgerService ledgerService,
+            AuditService auditService,
+            OutboxService outboxService,
+            TransactionTemplate transactionTemplate,
+            DashboardCacheInvalidator cacheInvalidator) {
         this.transactionRepository = transactionRepository;
         this.accountRepository = accountRepository;
         this.userRepository = userRepository;
         this.ledgerAccountRepository = ledgerAccountRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
+        this.ledgerService = ledgerService;
+        this.auditService = auditService;
+        this.outboxService = outboxService;
         this.transactionTemplate = transactionTemplate;
+        this.cacheInvalidator = cacheInvalidator;
     }
 
     @Override
@@ -147,6 +175,177 @@ public class TransactionServiceImpl implements TransactionService {
         return buildTransactionResponses(transactions);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PagedResponse<TransactionResponse> getMyTransactionsPaged(
+            UUID userId,
+            UUID accountId,
+            TransactionType type,
+            TransactionStatus status,
+            String search,
+            int page,
+            int size) {
+        List<UUID> txIds;
+        if (accountId != null) {
+            Account account = accountRepository.findWithUserById(accountId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+            if (!account.getUser().getId().equals(userId)) {
+                throw new BusinessException("You do not have permission to view transactions for this account",
+                        HttpStatus.FORBIDDEN);
+            }
+            txIds = ledgerEntryRepository.findDistinctTransactionIdsByAccountId(accountId);
+        } else {
+            txIds = ledgerEntryRepository.findDistinctTransactionIdsByUserId(userId);
+        }
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        if (txIds.isEmpty()) {
+            return PagedResponse.of(List.of(), safePage, safeSize, 0L);
+        }
+
+        Page<FinancialTransaction> txPage = transactionRepository.findAll(
+                buildFilterSpec(txIds, type, status, search),
+                PageRequest.of(safePage, safeSize, org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
+        List<TransactionResponse> mapped = buildTransactionResponses(txPage.getContent());
+        return PagedResponse.of(mapped, txPage.getNumber(), txPage.getSize(), txPage.getTotalElements());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PagedResponse<TransactionResponse> getAllTransactionsPaged(
+            TransactionType type,
+            TransactionStatus status,
+            String search,
+            int page,
+            int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        Page<FinancialTransaction> txPage = transactionRepository.findAll(
+                buildFilterSpec(null, type, status, search),
+                PageRequest.of(safePage, safeSize, org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
+        List<TransactionResponse> mapped = buildTransactionResponses(txPage.getContent());
+        return PagedResponse.of(mapped, txPage.getNumber(), txPage.getSize(), txPage.getTotalElements());
+    }
+
+    private org.springframework.data.jpa.domain.Specification<FinancialTransaction> buildFilterSpec(
+            List<UUID> allowedIds,
+            TransactionType type,
+            TransactionStatus status,
+            String search) {
+        return (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
+            if (allowedIds != null) {
+                predicates.add(root.get("id").in(allowedIds));
+            }
+            if (type != null) {
+                predicates.add(cb.equal(root.get("transactionType"), type));
+            }
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            String pattern = normalizeSearchPattern(search);
+            if (pattern != null) {
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("idempotencyKey")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("referenceInfo"), "")), pattern),
+                        cb.like(cb.lower(root.get("initiatedBy").get("email")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CustomerTransactionSummaryResponse getCustomerSummary(UUID userId, int months) {
+        int safeMonths = Math.min(12, Math.max(1, months));
+        List<Account> accounts = accountRepository.findAllByUserIdOrderByCreatedAtDesc(userId);
+        int activeCount = (int) accounts.stream().filter(a -> a.getStatus() == AccountStatus.ACTIVE).count();
+        Set<UUID> myAccountIds = accounts.stream().map(Account::getId).collect(Collectors.toSet());
+
+        long totalBalanceMinor = 0L;
+        if (!accounts.isEmpty()) {
+            List<LedgerAccount> ledgers = ledgerAccountRepository.findAllByOwnerAccountIdIn(myAccountIds);
+            for (LedgerAccount la : ledgers) {
+                totalBalanceMinor = Math.addExact(totalBalanceMinor,
+                        ledgerEntryRepository.calculateLiabilityBalanceMinor(la.getId()));
+            }
+        }
+
+        List<TransactionResponse> myTxs = getMyTransactions(userId);
+        YearMonth currentYm = YearMonth.now(ZoneOffset.UTC);
+        Map<String, long[]> buckets = new LinkedHashMap<>();
+        for (int i = safeMonths - 1; i >= 0; i--) {
+            YearMonth ym = currentYm.minusMonths(i);
+            buckets.put(ym.toString(), new long[4]); // 0:dep, 1:wdr, 2:tIn, 3:tOut
+        }
+
+        String currentMonthKey = currentYm.toString();
+        long monthlyDeposits = 0L;
+        long monthlyWithdrawals = 0L;
+
+        for (TransactionResponse tx : myTxs) {
+            if (tx.status() != TransactionStatus.COMPLETED) {
+                continue;
+            }
+            YearMonth txYm = YearMonth.from(tx.createdAt().atOffset(ZoneOffset.UTC));
+            String key = txYm.toString();
+            long[] bucket = buckets.get(key);
+
+            if (tx.transactionType() == TransactionType.DEPOSIT) {
+                if (bucket != null) {
+                    bucket[0] += tx.amountMinor();
+                }
+                if (currentMonthKey.equals(key)) {
+                    monthlyDeposits += tx.amountMinor();
+                }
+            } else if (tx.transactionType() == TransactionType.WITHDRAWAL) {
+                if (bucket != null) {
+                    bucket[1] += tx.amountMinor();
+                }
+                if (currentMonthKey.equals(key)) {
+                    monthlyWithdrawals += tx.amountMinor();
+                }
+            } else if (tx.transactionType() == TransactionType.TRANSFER) {
+                boolean sentFromMe = tx.sourceAccountId() != null && myAccountIds.contains(tx.sourceAccountId());
+                boolean receivedByMe = tx.destinationAccountId() != null && myAccountIds.contains(tx.destinationAccountId());
+                if (bucket != null) {
+                    if (receivedByMe) {
+                        bucket[2] += tx.amountMinor();
+                    }
+                    if (sentFromMe) {
+                        bucket[3] += tx.amountMinor();
+                    }
+                }
+            }
+        }
+
+        List<CustomerTransactionSummaryResponse.MonthlyFlowBucket> monthlyList = new ArrayList<>();
+        buckets.forEach((m, vals) -> monthlyList.add(
+                new CustomerTransactionSummaryResponse.MonthlyFlowBucket(m, vals[0], vals[1], vals[2], vals[3])
+        ));
+
+        return new CustomerTransactionSummaryResponse(
+                totalBalanceMinor,
+                activeCount,
+                accounts.size(),
+                myTxs.size(),
+                monthlyDeposits,
+                monthlyWithdrawals,
+                monthlyList
+        );
+    }
+
+    private String normalizeSearchPattern(String search) {
+        if (search == null || search.isBlank()) {
+            return null;
+        }
+        return "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+    }
+
     private TransactionResponse executeIdempotently(
             String idempotencyKey,
             ExpectedOperation expected,
@@ -190,18 +389,38 @@ public class TransactionServiceImpl implements TransactionService {
                 initiator, idempotencyKey, TransactionType.DEPOSIT, amountMinor, currency, TransactionStatus.COMPLETED
         ));
 
-        ledgerEntryRepository.saveAll(List.of(
-                new LedgerEntry(tx, bankCashLedger, EntrySide.DEBIT, amountMinor),
-                new LedgerEntry(tx, customerLedger, EntrySide.CREDIT, amountMinor)
+        ledgerService.postJournal(tx, List.of(
+                new JournalLine(bankCashLedger, EntrySide.DEBIT, amountMinor),
+                new JournalLine(customerLedger, EntrySide.CREDIT, amountMinor)
+        ));
+
+        auditService.recordEvent(
+                initiator.getId(),
+                "DEPOSIT_POSTED",
+                "TRANSACTION",
+                tx.getId(),
+                idempotencyKey,
+                Map.of(
+                        "accountId", account.getId(),
+                        "accountNumber", account.getAccountNumber(),
+                        "amountMinor", amountMinor,
+                        "currency", currency
+                )
+        );
+        enqueueTransactionOutboxEvents(tx, amountMinor, currency, Map.of(
+                "transactionType", "DEPOSIT",
+                "accountId", account.getId().toString()
         ));
 
         log.info("Completed DEPOSIT tx={} account={} amountMinor={} currency={}",
                 tx.getId(), account.getId(), amountMinor, currency);
+        cacheInvalidator.evictCustomerDashboardAfterCommit(account.getUser().getId());
 
         return new TransactionResponse(
                 tx.getId(), tx.getTransactionType(), tx.getStatus(), tx.getAmountMinor(), tx.getCurrency(),
                 tx.getIdempotencyKey(), initiator.getId(), null, null,
-                account.getId(), account.getAccountNumber(), false, tx.getCreatedAt()
+                account.getId(), account.getAccountNumber(), false, tx.getCreatedAt(),
+                tx.getReferenceInfo(), tx.getReversedTransactionId(), tx.getCorrectedFromTransactionId(), tx.getPostedAt()
         );
     }
 
@@ -223,6 +442,19 @@ public class TransactionServiceImpl implements TransactionService {
 
         long availableBalance = ledgerEntryRepository.calculateLiabilityBalanceMinor(customerLedger.getId());
         if (availableBalance < amountMinor) {
+            auditService.recordEventInNewTransaction(
+                    initiator.getId(),
+                    "WITHDRAWAL_REJECTED",
+                    "ACCOUNT",
+                    account.getId(),
+                    idempotencyKey,
+                    Map.of(
+                            "availableBalanceMinor", availableBalance,
+                            "requestedAmountMinor", amountMinor,
+                            "currency", currency,
+                            "reason", "INSUFFICIENT_BALANCE"
+                    )
+            );
             throw new BusinessException(
                     "Insufficient balance: available " + availableBalance + " paise, requested " + amountMinor + " paise",
                     HttpStatus.UNPROCESSABLE_ENTITY
@@ -233,18 +465,38 @@ public class TransactionServiceImpl implements TransactionService {
                 initiator, idempotencyKey, TransactionType.WITHDRAWAL, amountMinor, currency, TransactionStatus.COMPLETED
         ));
 
-        ledgerEntryRepository.saveAll(List.of(
-                new LedgerEntry(tx, customerLedger, EntrySide.DEBIT, amountMinor),
-                new LedgerEntry(tx, bankCashLedger, EntrySide.CREDIT, amountMinor)
+        ledgerService.postJournal(tx, List.of(
+                new JournalLine(customerLedger, EntrySide.DEBIT, amountMinor),
+                new JournalLine(bankCashLedger, EntrySide.CREDIT, amountMinor)
+        ));
+
+        auditService.recordEvent(
+                initiator.getId(),
+                "WITHDRAWAL_POSTED",
+                "TRANSACTION",
+                tx.getId(),
+                idempotencyKey,
+                Map.of(
+                        "accountId", account.getId(),
+                        "accountNumber", account.getAccountNumber(),
+                        "amountMinor", amountMinor,
+                        "currency", currency
+                )
+        );
+        enqueueTransactionOutboxEvents(tx, amountMinor, currency, Map.of(
+                "transactionType", "WITHDRAWAL",
+                "accountId", account.getId().toString()
         ));
 
         log.info("Completed WITHDRAWAL tx={} account={} amountMinor={} currency={}",
                 tx.getId(), account.getId(), amountMinor, currency);
+        cacheInvalidator.evictCustomerDashboardAfterCommit(account.getUser().getId());
 
         return new TransactionResponse(
                 tx.getId(), tx.getTransactionType(), tx.getStatus(), tx.getAmountMinor(), tx.getCurrency(),
                 tx.getIdempotencyKey(), initiator.getId(), account.getId(), account.getAccountNumber(),
-                null, null, false, tx.getCreatedAt()
+                null, null, false, tx.getCreatedAt(),
+                tx.getReferenceInfo(), tx.getReversedTransactionId(), tx.getCorrectedFromTransactionId(), tx.getPostedAt()
         );
     }
 
@@ -261,19 +513,41 @@ public class TransactionServiceImpl implements TransactionService {
         }
 
         User initiator = findUser(userId);
-        Account sourceAccount = findActiveAccount(sourceAccountId, "Source account not found");
+        Account firstLock = findActiveAccount(
+                sourceAccountId.compareTo(destinationAccountId) <= 0 ? sourceAccountId : destinationAccountId,
+                sourceAccountId.compareTo(destinationAccountId) <= 0 ? "Source account not found" : "Destination account not found"
+        );
+        Account secondLock = findActiveAccount(
+                sourceAccountId.compareTo(destinationAccountId) <= 0 ? destinationAccountId : sourceAccountId,
+                sourceAccountId.compareTo(destinationAccountId) <= 0 ? "Destination account not found" : "Source account not found"
+        );
+        Account sourceAccount = sourceAccountId.equals(firstLock.getId()) ? firstLock : secondLock;
+        Account destinationAccount = destinationAccountId.equals(firstLock.getId()) ? firstLock : secondLock;
         enforceOwnershipOrAdmin(sourceAccount, userId, role);
         enforceCurrencyMatch(sourceAccount, currency);
-
-        Account destinationAccount = findActiveAccount(destinationAccountId, "Destination account not found");
         enforceCurrencyMatch(destinationAccount, currency);
 
         LedgerAccount sourceLedger = findCustomerLedgerAccount(sourceAccount.getId());
         LedgerAccount destinationLedger = findCustomerLedgerAccount(destinationAccount.getId());
-        lockLedgerAccountsInDeterministicOrder(sourceLedger.getId(), destinationLedger.getId());
+        LedgerAccount bankCashLedger = findBankCashAssetLedgerAccount(currency);
+        lockLedgerAccountsInDeterministicOrder(sourceLedger.getId(), destinationLedger.getId(), bankCashLedger.getId());
 
         long availableBalance = ledgerEntryRepository.calculateLiabilityBalanceMinor(sourceLedger.getId());
         if (availableBalance < amountMinor) {
+            auditService.recordEventInNewTransaction(
+                    initiator.getId(),
+                    "TRANSFER_REJECTED",
+                    "ACCOUNT",
+                    sourceAccount.getId(),
+                    idempotencyKey,
+                    Map.of(
+                            "destinationAccountId", destinationAccount.getId(),
+                            "availableBalanceMinor", availableBalance,
+                            "requestedAmountMinor", amountMinor,
+                            "currency", currency,
+                            "reason", "INSUFFICIENT_BALANCE"
+                    )
+            );
             throw new BusinessException(
                     "Insufficient balance: available " + availableBalance + " paise, requested " + amountMinor + " paise",
                     HttpStatus.UNPROCESSABLE_ENTITY
@@ -284,18 +558,40 @@ public class TransactionServiceImpl implements TransactionService {
                 initiator, idempotencyKey, TransactionType.TRANSFER, amountMinor, currency, TransactionStatus.COMPLETED
         ));
 
-        ledgerEntryRepository.saveAll(List.of(
-                new LedgerEntry(tx, sourceLedger, EntrySide.DEBIT, amountMinor),
-                new LedgerEntry(tx, destinationLedger, EntrySide.CREDIT, amountMinor)
+        ledgerService.postJournal(tx, List.of(
+                new JournalLine(sourceLedger, EntrySide.DEBIT, amountMinor),
+                new JournalLine(destinationLedger, EntrySide.CREDIT, amountMinor)
+        ));
+
+        auditService.recordEvent(
+                initiator.getId(),
+                "TRANSFER_POSTED",
+                "TRANSACTION",
+                tx.getId(),
+                idempotencyKey,
+                Map.of(
+                        "sourceAccountId", sourceAccount.getId(),
+                        "destinationAccountId", destinationAccount.getId(),
+                        "amountMinor", amountMinor,
+                        "currency", currency
+                )
+        );
+        enqueueTransactionOutboxEvents(tx, amountMinor, currency, Map.of(
+                "transactionType", "TRANSFER",
+                "sourceAccountId", sourceAccount.getId().toString(),
+                "destinationAccountId", destinationAccount.getId().toString()
         ));
 
         log.info("Completed TRANSFER tx={} from={} to={} amountMinor={} currency={}",
                 tx.getId(), sourceAccount.getId(), destinationAccount.getId(), amountMinor, currency);
+        cacheInvalidator.evictCustomerDashboardAfterCommit(sourceAccount.getUser().getId());
+        cacheInvalidator.evictCustomerDashboardAfterCommit(destinationAccount.getUser().getId());
 
         return new TransactionResponse(
                 tx.getId(), tx.getTransactionType(), tx.getStatus(), tx.getAmountMinor(), tx.getCurrency(),
                 tx.getIdempotencyKey(), initiator.getId(), sourceAccount.getId(), sourceAccount.getAccountNumber(),
-                destinationAccount.getId(), destinationAccount.getAccountNumber(), false, tx.getCreatedAt()
+                destinationAccount.getId(), destinationAccount.getAccountNumber(), false, tx.getCreatedAt(),
+                tx.getReferenceInfo(), tx.getReversedTransactionId(), tx.getCorrectedFromTransactionId(), tx.getPostedAt()
         );
     }
 
@@ -371,7 +667,11 @@ public class TransactionServiceImpl implements TransactionService {
                 destinationAccount != null ? destinationAccount.getId() : null,
                 destinationAccount != null ? destinationAccount.getAccountNumber() : null,
                 idempotentReplay,
-                tx.getCreatedAt()
+                tx.getCreatedAt(),
+                tx.getReferenceInfo(),
+                tx.getReversedTransactionId(),
+                tx.getCorrectedFromTransactionId(),
+                tx.getPostedAt()
         );
     }
 
@@ -402,7 +702,7 @@ public class TransactionServiceImpl implements TransactionService {
     }
 
     private Account findActiveAccount(UUID accountId, String notFoundMessage) {
-        Account account = accountRepository.findWithUserById(accountId)
+        Account account = accountRepository.findWithUserByIdForUpdate(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException(notFoundMessage));
         if (account.getStatus() != AccountStatus.ACTIVE) {
             throw new BusinessException(
@@ -427,9 +727,10 @@ public class TransactionServiceImpl implements TransactionService {
                 ));
     }
 
-    private void lockLedgerAccountsInDeterministicOrder(UUID firstId, UUID secondId) {
-        List<LedgerAccount> locked = ledgerAccountRepository.findAllByIdInOrderByIdAscForUpdate(List.of(firstId, secondId));
-        if (locked.size() != 2) {
+    private void lockLedgerAccountsInDeterministicOrder(UUID... ledgerIds) {
+        List<UUID> distinctIds = java.util.Arrays.stream(ledgerIds).distinct().toList();
+        List<LedgerAccount> locked = ledgerAccountRepository.findAllByIdInOrderByIdAscForUpdate(distinctIds);
+        if (locked.size() != distinctIds.size()) {
             throw new IllegalStateException("Failed to lock required ledger accounts");
         }
         for (LedgerAccount ledgerAccount : locked) {
@@ -487,6 +788,35 @@ public class TransactionServiceImpl implements TransactionService {
             );
         }
         return resolved;
+    }
+
+    private void enqueueTransactionOutboxEvents(
+            FinancialTransaction tx,
+            long amountMinor,
+            String currency,
+            Map<String, Object> metadata) {
+        outboxService.enqueue(
+                "TRANSACTION",
+                tx.getId(),
+                "TRANSACTION_COMPLETED",
+                KafkaTopics.TRANSACTION_EVENTS,
+                tx.getId().toString(),
+                tx.getId(),
+                amountMinor,
+                currency,
+                metadata
+        );
+        outboxService.enqueue(
+                "LEDGER",
+                tx.getId(),
+                "LEDGER_POSTED",
+                KafkaTopics.LEDGER_EVENTS,
+                tx.getId().toString(),
+                tx.getId(),
+                amountMinor,
+                currency,
+                metadata
+        );
     }
 
     private record ExpectedOperation(

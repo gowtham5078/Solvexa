@@ -1,0 +1,98 @@
+name: Solvexa CI/CD Validation
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  zk-and-bank-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Test Bank Simulator
+        working-directory: bank-simulator
+        run: npm test
+      - name: Install & Test ZK Engine
+        working-directory: zk-engine
+        run: |
+          npm ci
+          npm test
+
+  backend-build-and-test:
+    needs: zk-and-bank-tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_DB: veriledger
+          POSTGRES_USER: veriledger_app
+          POSTGRES_PASSWORD: veriledger_ci_pass
+        options: >-
+          --health-cmd "pg_isready -U veriledger_app -d veriledger"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Start CI Redis with password for Redis integration tests
+        run: |
+          docker rm -f solvexa-ci-redis || true
+          docker run -d --name solvexa-ci-redis -p 6379:6379 redis:7-alpine redis-server --requirepass veriledger_redis_dev_pass
+      - name: Install ZK Engine dependencies for integration tests
+        working-directory: zk-engine
+        run: npm ci
+      - name: Run Maven compile & full test suite
+        working-directory: backend
+        env:
+          REDIS_PASSWORD: veriledger_redis_dev_pass
+        run: mvn -B test
+
+  frontend-test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install, Typecheck, Audit, Test & Build Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm audit --omit=dev --audit-level=high
+          npm test
+          npm run build
+
+  terraform-and-compose-validate:
+    needs: [backend-build-and-test, frontend-test-and-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.7.5'
+      - name: Validate Terraform HCL formatting & config
+        working-directory: infra/terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
+      - name: Validate Docker Compose syntax & build images
+        run: |
+          docker compose config -q
+          docker compose build backend frontend bank-simulator

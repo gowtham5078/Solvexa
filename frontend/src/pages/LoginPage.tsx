@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -18,8 +21,15 @@ export function LoginPage() {
     setSubmitting(true);
 
     try {
-      const loggedInUser = await login(email, password);
-      navigate(loggedInUser.role === 'ADMIN' ? '/admin' : '/dashboard');
+      const loggedInUser = await login(email.trim(), password);
+      showToast(`Signed in as ${loggedInUser.name}`, 'success');
+      if (loggedInUser.role === 'ADMIN') {
+        navigate('/admin');
+      } else if (loggedInUser.role === 'AUDITOR') {
+        navigate('/auditor');
+      } else {
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Invalid credentials'));
     } finally {
@@ -29,17 +39,20 @@ export function LoginPage() {
 
   return (
     <section className="card form-card">
-      <h1>Sign In</h1>
-      <p className="subtitle">Access your VeriLedger customer or administrator portal.</p>
+      <h1>Sign In to Solvexa</h1>
+      <p className="subtitle" style={{ marginBottom: '1rem' }}>
+        Unified role-based access for Customers, Platform Administrators, and Independent Auditors.
+      </p>
 
       <form className="form-stack" onSubmit={handleSubmit}>
         <label className="field">
-          <span>Email</span>
+          <span>Email Address</span>
           <input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
+            autoComplete="email"
             placeholder="you@example.com"
           />
         </label>
@@ -51,20 +64,26 @@ export function LoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            autoComplete="current-password"
             placeholder="Enter password"
           />
         </label>
 
-        {error && <p className="status-error">{error}</p>}
+        {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
         <button type="submit" className="btn-primary" disabled={submitting}>
-          {submitting ? 'Signing in...' : 'Sign In'}
+          {submitting ? 'Authenticating...' : 'Sign In'}
         </button>
       </form>
 
-      <p className="helper-text">
-        New customer? <Link to="/register">Create an account</Link>
-      </p>
+      <div style={{ marginTop: '1.1rem', borderTop: '1px solid #e2e8f0', paddingTop: '0.85rem' }}>
+        <p className="helper-text">
+          New customer? <Link to="/register">Open a customer account</Link>
+        </p>
+        <p className="helper-text">
+          Invited Admin or Auditor? <Link to="/activate">Activate your staff invitation</Link>
+        </p>
+      </div>
     </section>
   );
 }

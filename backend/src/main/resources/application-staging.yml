@@ -1,0 +1,38 @@
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 200
+        order_inserts: true
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+      leak-detection-threshold: 15000
+
+server:
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized
+
+app:
+  anchoring:
+    mode: ${ANCHORING_MODE:local-worm}
+  kafka:
+    enabled: true
+  redis:
+    enabled: true
+  rate-limit:
+    enabled: true

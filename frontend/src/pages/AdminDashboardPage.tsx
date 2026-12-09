@@ -1,102 +1,74 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  extractApiErrorMessage,
-  fetchAllAccountsAdmin,
-  fetchAllTransactionsAdmin,
-} from '../api/client';
-import { TransactionTable } from '../components/TransactionTable';
-import type { AccountResponse, TransactionResponse } from '../types/api';
+import { useNavigate } from 'react-router-dom';
+import { AdminAccountsPanel } from './admin/AdminAccountsPanel';
+import { AdminAuditPanel } from './admin/AdminAuditPanel';
+import { AdminHealthPanel } from './admin/AdminHealthPanel';
+import { AdminLedgerPanel } from './admin/AdminLedgerPanel';
+import { AdminOverviewPanel } from './admin/AdminOverviewPanel';
+import { AdminSettingsPanel } from './admin/AdminSettingsPanel';
+import { AdminSolvencyPanel } from './admin/AdminSolvencyPanel';
+import { AdminTransactionsPanel } from './admin/AdminTransactionsPanel';
+import { AdminUsersPanel } from './admin/AdminUsersPanel';
 
-export function AdminDashboardPage() {
-  const [accounts, setAccounts] = useState<AccountResponse[]>([]);
-  const [transactions, setTransactions] = useState<TransactionResponse[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+export type AdminSection =
+  | 'overview'
+  | 'customers'
+  | 'accounts'
+  | 'ledger'
+  | 'transactions'
+  | 'solvency'
+  | 'audit'
+  | 'health'
+  | 'settings';
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([fetchAllAccountsAdmin(), fetchAllTransactionsAdmin()])
-      .then(([accountData, txData]) => {
-        if (active) {
-          setAccounts(accountData);
-          setTransactions(txData);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setError(extractApiErrorMessage(err, 'Unable to load admin operations data'));
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+const ADMIN_TABS: Array<{ key: AdminSection; label: string; path: string }> = [
+  { key: 'overview', label: 'Overview', path: '/admin' },
+  { key: 'customers', label: 'Users & Provisioning', path: '/admin/customers' },
+  { key: 'accounts', label: 'Accounts', path: '/admin/accounts' },
+  { key: 'ledger', label: 'Ledger & Reversals', path: '/admin/ledger' },
+  { key: 'transactions', label: 'Transactions', path: '/admin/transactions' },
+  { key: 'solvency', label: 'Solvency & Proofs', path: '/admin/solvency' },
+  { key: 'audit', label: 'Audit Trail', path: '/admin/audit' },
+  { key: 'health', label: 'System Health', path: '/admin/health' },
+  { key: 'settings', label: 'Governance Settings', path: '/admin/settings' },
+];
 
-    return () => {
-      active = false;
-    };
-  }, []);
+export function AdminDashboardPage({ section = 'overview' }: { section?: AdminSection }) {
+  const navigate = useNavigate();
 
   return (
-    <section className="card">
-      <h1>Admin Operations Dashboard</h1>
-      <p className="subtitle">System-wide overview of customer accounts and financial transactions.</p>
+    <div className="page-stack">
+      <section className="page-header">
+        <div>
+          <h1>Admin Operations Console</h1>
+          <p className="subtitle">
+            Manage platform governance, customer custody accounts, double-entry ledger, solvency proofs,
+            and infrastructure telemetry.
+          </p>
+        </div>
+      </section>
 
-      {loading && <p>Loading operations data...</p>}
-      {!loading && error && <p className="status-error">{error}</p>}
+      <nav className="tabs-bar" aria-label="Admin console sections">
+        {ADMIN_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`tab-btn${section === tab.key ? ' active' : ''}`}
+            onClick={() => navigate(tab.path)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
 
-      {!loading && !error && (
-        <>
-          <div className="status-panel">
-            <h2>Customer Accounts ({accounts.length})</h2>
-            {accounts.length === 0 ? (
-              <p className="subtitle">No customer accounts found.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Account Number</th>
-                      <th>Owner</th>
-                      <th>Currency</th>
-                      <th>Status</th>
-                      <th>Created</th>
-                      <th>Inspect</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {accounts.map((acc) => (
-                      <tr key={acc.id}>
-                        <td className="mono">{acc.accountNumber}</td>
-                        <td>
-                          {acc.ownerName}
-                          <div className="table-sub">{acc.ownerEmail}</div>
-                        </td>
-                        <td>{acc.currency}</td>
-                        <td>
-                          <span className="badge-up">{acc.status}</span>
-                        </td>
-                        <td>{new Date(acc.createdAt).toLocaleDateString()}</td>
-                        <td>
-                          <Link to={`/accounts/${acc.id}`}>Details</Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="status-panel">
-            <h2>Platform Transactions ({transactions.length})</h2>
-            <TransactionTable transactions={transactions} />
-          </div>
-        </>
-      )}
-    </section>
+      {section === 'overview' && <AdminOverviewPanel />}
+      {section === 'customers' && <AdminUsersPanel />}
+      {section === 'accounts' && <AdminAccountsPanel />}
+      {section === 'ledger' && <AdminLedgerPanel />}
+      {section === 'transactions' && <AdminTransactionsPanel />}
+      {section === 'solvency' && <AdminSolvencyPanel />}
+      {section === 'audit' && <AdminAuditPanel />}
+      {section === 'health' && <AdminHealthPanel />}
+      {section === 'settings' && <AdminSettingsPanel />}
+    </div>
   );
 }

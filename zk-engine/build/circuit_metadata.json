@@ -1,0 +1,14 @@
+{
+  "circuitVersion": "SOLVENCY_MST_D4_V1",
+  "vkeyVersion": "GROTH16_BN254_VK_V1",
+  "proofProtocol": "GROTH16_BN254",
+  "publicInputSchemaVersion": "SOLVENCY_PUBLIC_V1",
+  "treeDepth": 4,
+  "maxLeaves": 16,
+  "constraints": 28901,
+  "vkeySha256": "f5d6d730bc78fb0c9df5b94eff52b9865ba5414afa061986eeae143d9323ffa6",
+  "wasmPath": "D:\\FINTECH\\Solvexa-main\\Solvexa-main\\zk-engine\\build\\solvency_js\\solvency.wasm",
+  "zkeyPath": "D:\\FINTECH\\Solvexa-main\\Solvexa-main\\zk-engine\\build\\solvency_final.zkey",
+  "vkeyPath": "D:\\FINTECH\\Solvexa-main\\Solvexa-main\\zk-engine\\build\\verification_key.json",
+  "builtAt": "2026-12-06T05:49:37.526Z"
+}

@@ -2,6 +2,10 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: veriledger-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      - solvexa-internal
     environment:
       POSTGRES_DB: veriledger
       POSTGRES_USER: ${DB_USERNAME:-veriledger_app}
@@ -19,6 +23,10 @@ services:
   kafka:
     image: apache/kafka:3.9.0
     container_name: veriledger-kafka
+    restart: unless-stopped
+    mem_limit: 1024m
+    networks:
+      - solvexa-internal
     ports:
       - "9092:9092"
     environment:
@@ -43,6 +51,11 @@ services:
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: veriledger-kafka-ui
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      - solvexa-internal
+      - solvexa-edge
     depends_on:
       kafka:
         condition: service_healthy
@@ -56,6 +69,9 @@ services:
     image: redis:7-alpine
     container_name: veriledger-redis
     restart: unless-stopped
+    mem_limit: 256m
+    networks:
+      - solvexa-internal
     command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"${REDIS_PASSWORD:-veriledger_redis_dev_pass}\""]
     ports:
       - "6379:6379"
@@ -72,6 +88,10 @@ services:
       context: .
       dockerfile: bank-simulator/Dockerfile
     container_name: veriledger-bank-simulator
+    restart: unless-stopped
+    mem_limit: 128m
+    networks:
+      - solvexa-internal
     ports:
       - "8090:8090"
 
@@ -80,6 +100,11 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: veriledger-backend
+    restart: unless-stopped
+    mem_limit: 1536m
+    networks:
+      - solvexa-internal
+      - solvexa-edge
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,6 +139,7 @@ services:
       RATE_LIMIT_PROOF_VERIFY_MAX: ${RATE_LIMIT_PROOF_VERIFY_MAX:-30}
       RATE_LIMIT_PROOF_VERIFY_WINDOW_SECONDS: ${RATE_LIMIT_PROOF_VERIFY_WINDOW_SECONDS:-60}
       JWT_SECRET: ${JWT_SECRET:-veriledger-docker-dev-jwt-secret-key-2026-min-64-bytes-long-abc12345}
+      PROMETHEUS_SCRAPE_TOKEN: ${PROMETHEUS_SCRAPE_TOKEN:-veriledger_dev_prometheus_scrape_token}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
       EXTERNAL_ANCHOR_DIR: /data/external-anchors
       ZK_ENGINE_DIR: /app/zk-engine
@@ -128,18 +154,32 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:8080
     container_name: veriledger-frontend
+    restart: unless-stopped
+    mem_limit: 128m
+    networks:
+      - solvexa-edge
     depends_on:
       - backend
     ports:
-      - "5173:80"
+      - "5173:8080"
 
   prometheus:
     image: prom/prometheus:latest
     container_name: veriledger-prometheus
+    restart: unless-stopped
+    mem_limit: 256m
+    networks:
+      - solvexa-internal
+      - solvexa-edge
     depends_on:
       - backend
     ports:
       - "9090:9090"
+    environment:
+      PROMETHEUS_SCRAPE_TOKEN: ${PROMETHEUS_SCRAPE_TOKEN:-veriledger_dev_prometheus_scrape_token}
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--enable-feature=expand-env'
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -147,6 +187,10 @@ services:
   grafana:
     image: grafana/grafana:latest
     container_name: veriledger-grafana
+    restart: unless-stopped
+    mem_limit: 256m
+    networks:
+      - solvexa-edge
     depends_on:
       - prometheus
     ports:
@@ -157,6 +201,10 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+networks:
+  solvexa-internal:
+  solvexa-edge:
 
 volumes:
   veriledger_pgdata:

@@ -33,3 +33,8 @@ frontend/*.local
 # Logs
 logs/
 *.log
+
+# Environment secrets
+.env
+*.env
+

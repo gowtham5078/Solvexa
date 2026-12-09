@@ -43,9 +43,11 @@ public class JwtService {
         Date expiry = new Date(now.getTime() + expirationMs);
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
+                .claim("tv", user.getTokenVersion())
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(signingKey)
@@ -70,5 +72,22 @@ public class JwtService {
 
     public String extractEmail(Claims claims) {
         return claims.get("email", String.class);
+    }
+
+    public String extractJti(Claims claims) {
+        return claims.getId();
+    }
+
+    public long extractTokenVersion(Claims claims) {
+        Object tv = claims.get("tv");
+        if (tv instanceof Number n) {
+            return n.longValue();
+        }
+        return 0L;
+    }
+
+    public java.time.Instant extractExpiration(Claims claims) {
+        Date exp = claims.getExpiration();
+        return exp == null ? null : exp.toInstant();
     }
 }

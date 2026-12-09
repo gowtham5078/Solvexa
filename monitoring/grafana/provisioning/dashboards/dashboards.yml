@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: VeriLedger Dashboards
+    orgId: 1
+    folder: VeriLedger
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

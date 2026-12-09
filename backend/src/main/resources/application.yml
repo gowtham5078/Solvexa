@@ -1,9 +1,12 @@
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
 
 spring:
   application:
     name: veriledger
+  lifecycle:
+    timeout-per-graceful-shutdown-phase: 20s
   config:
     import: optional:file:.env[.properties],optional:file:../.env[.properties]
 
@@ -12,6 +15,11 @@ spring:
     username: ${DB_USERNAME:veriledger_app}
     password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:25}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 5000
+      max-lifetime: 1800000
 
   jpa:
     open-in-view: false
@@ -21,22 +29,56 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+          batch_size: 200
+        order_inserts: true
+        order_updates: true
 
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
-    locations: classpath:db/migration
+    locations: classpath:db/migration,classpath:db/triggers/postgresql
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:2000ms}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+    consumer:
+      group-id: veriledger-consumers
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoint:
     health:
       show-details: when_authorized
+      probes:
+        enabled: true
   health:
     db:
       enabled: ${DB_HEALTH_ENABLED:true}
+    redis:
+      enabled: ${REDIS_ENABLED:false}
 
 app:
   cors:
@@ -44,6 +86,38 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  kafka:
+    enabled: ${KAFKA_ENABLED:false}
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:2000}
+    batch-size: ${OUTBOX_BATCH_SIZE:50}
+    max-retries: ${OUTBOX_MAX_RETRIES:5}
+  anchoring:
+    store-dir: ${EXTERNAL_ANCHOR_DIR:./data/external-anchors}
+  bootstrap:
+    admin-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+    admin-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    admin-name: ${ADMIN_BOOTSTRAP_NAME:Platform Administrator}
+  zk:
+    node-binary: ${ZK_NODE_BIN:node}
+    engine-dir: ${ZK_ENGINE_DIR:}
+    job-ttl-seconds: ${ZK_JOB_TTL_SECONDS:3600}
+  metrics:
+    scrape-token: ${PROMETHEUS_SCRAPE_TOKEN:}
+  redis:
+    enabled: ${REDIS_ENABLED:false}
+    cache-ttl-seconds: ${REDIS_CACHE_TTL_SECONDS:30}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
+    login-max-requests: ${RATE_LIMIT_LOGIN_MAX:5}
+    login-window-seconds: ${RATE_LIMIT_LOGIN_WINDOW_SECONDS:60}
+    register-max-requests: ${RATE_LIMIT_REGISTER_MAX:5}
+    register-window-seconds: ${RATE_LIMIT_REGISTER_WINDOW_SECONDS:3600}
+    proof-generation-max-requests: ${RATE_LIMIT_PROOF_GEN_MAX:3}
+    proof-generation-window-seconds: ${RATE_LIMIT_PROOF_GEN_WINDOW_SECONDS:600}
+    proof-verification-max-requests: ${RATE_LIMIT_PROOF_VERIFY_MAX:30}
+    proof-verification-window-seconds: ${RATE_LIMIT_PROOF_VERIFY_WINDOW_SECONDS:60}
 
 logging:
   level:

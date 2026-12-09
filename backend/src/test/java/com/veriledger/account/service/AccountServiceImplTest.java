@@ -5,6 +5,7 @@ import com.veriledger.account.dto.CreateAccountRequest;
 import com.veriledger.account.entity.Account;
 import com.veriledger.account.entity.AccountStatus;
 import com.veriledger.account.repository.AccountRepository;
+import com.veriledger.audit.service.AuditService;
 import com.veriledger.common.exception.BusinessException;
 import com.veriledger.identity.entity.Role;
 import com.veriledger.identity.entity.User;
@@ -38,12 +39,15 @@ class AccountServiceImplTest {
     private UserRepository userRepository;
     @Mock
     private LedgerAccountRepository ledgerAccountRepository;
+    @Mock
+    private AuditService auditService;
 
     private AccountServiceImpl accountService;
 
     @BeforeEach
     void setUp() {
-        accountService = new AccountServiceImpl(accountRepository, userRepository, ledgerAccountRepository);
+        accountService = new AccountServiceImpl(
+                accountRepository, userRepository, ledgerAccountRepository, auditService);
     }
 
     @Test

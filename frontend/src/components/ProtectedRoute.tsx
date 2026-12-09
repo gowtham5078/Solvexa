@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import type { Role } from '../types/api';
+import { LoadingSkeleton } from './LoadingSkeleton';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -14,7 +15,10 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   if (loading) {
     return (
       <section className="card">
-        <p>Verifying session...</p>
+        <p className="subtitle" style={{ marginBottom: '0.75rem' }}>
+          Verifying session...
+        </p>
+        <LoadingSkeleton rows={3} />
       </section>
     );
   }
@@ -24,7 +28,8 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    const fallback = user.role === 'ADMIN' ? '/admin' : '/dashboard';
+    const fallback =
+      user.role === 'ADMIN' ? '/admin' : user.role === 'AUDITOR' ? '/auditor' : '/dashboard';
     return <Navigate to={fallback} replace />;
   }
 

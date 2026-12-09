@@ -2,11 +2,13 @@ import { Link } from 'react-router-dom';
 
 export function NotFoundPage() {
   return (
-    <section className="card">
-      <h1>Page Not Found</h1>
-      <p className="subtitle">The requested route does not exist.</p>
+    <section className="card form-card">
+      <h1>404 — Page Not Found</h1>
+      <p className="subtitle" style={{ marginBottom: '1rem' }}>
+        The requested route does not exist inside this Solvexa workspace.
+      </p>
       <Link to="/" className="button-link">
-        Return to Overview
+        Return Home
       </Link>
     </section>
   );

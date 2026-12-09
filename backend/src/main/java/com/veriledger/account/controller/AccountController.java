@@ -1,11 +1,13 @@
 package com.veriledger.account.controller;
 
 import com.veriledger.account.dto.AccountResponse;
+import com.veriledger.account.dto.AccountStatementResponse;
 import com.veriledger.account.dto.CreateAccountRequest;
 import com.veriledger.account.service.AccountService;
 import com.veriledger.common.response.ApiResponse;
 import com.veriledger.identity.security.UserPrincipal;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,8 +17,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,5 +59,17 @@ public class AccountController {
             @AuthenticationPrincipal UserPrincipal principal) {
         AccountResponse account = accountService.getAccountById(accountId, principal.getId(), principal.getRole());
         return ResponseEntity.ok(ApiResponse.ok(account));
+    }
+
+    @GetMapping("/{accountId}/statement")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<AccountStatementResponse>> getAccountStatement(
+            @PathVariable UUID accountId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                accountService.getAccountStatement(accountId, principal.getId(), principal.getRole(), from, to)
+        ));
     }
 }

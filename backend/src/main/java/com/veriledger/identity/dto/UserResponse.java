@@ -11,6 +11,9 @@ public record UserResponse(
         String name,
         String email,
         Role role,
+        boolean enabled,
+        boolean locked,
+        boolean mustChangePassword,
         Instant createdAt
 ) {
     public static UserResponse from(User user) {
@@ -19,6 +22,9 @@ public record UserResponse(
                 user.getName(),
                 user.getEmail(),
                 user.getRole(),
+                user.isEnabled(),
+                user.isLocked(),
+                user.isMustChangePassword(),
                 user.getCreatedAt()
         );
     }

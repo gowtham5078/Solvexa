@@ -1,6 +1,8 @@
 package com.veriledger.identity.service;
 
+import com.veriledger.identity.dto.ActivateStaffRequest;
 import com.veriledger.identity.dto.AuthResponse;
+import com.veriledger.identity.dto.ChangePasswordRequest;
 import com.veriledger.identity.dto.LoginRequest;
 import com.veriledger.identity.dto.RegisterRequest;
 import com.veriledger.identity.dto.UserResponse;
@@ -14,4 +16,10 @@ public interface AuthService {
     AuthResponse login(LoginRequest request);
 
     UserResponse getCurrentUser(UUID userId);
+
+    void logout(String authorizationHeader);
+
+    void changePassword(UUID userId, ChangePasswordRequest request);
+
+    AuthResponse activateStaffAccount(ActivateStaffRequest request);
 }

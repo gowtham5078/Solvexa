@@ -30,6 +30,13 @@ public interface LedgerAccountRepository extends JpaRepository<LedgerAccount, UU
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT la FROM LedgerAccount la WHERE la.accountType = :accountType AND la.currency = :currency AND la.ownerAccount IS NULL")
+    Optional<LedgerAccount> findByAccountTypeAndCurrencyAndOwnerAccountIsNullForUpdate(
+            @Param("accountType") LedgerAccountType accountType,
+            @Param("currency") String currency
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT la FROM LedgerAccount la WHERE la.id IN :ids ORDER BY la.id ASC")
     List<LedgerAccount> findAllByIdInOrderByIdAscForUpdate(@Param("ids") Collection<UUID> ids);
 }

@@ -3,6 +3,8 @@ package com.veriledger.integration;
 import com.veriledger.account.dto.AccountResponse;
 import com.veriledger.account.dto.CreateAccountRequest;
 import com.veriledger.account.service.AccountService;
+import com.veriledger.audit.repository.AuditEventRepository;
+import com.veriledger.events.outbox.OutboxEventRepository;
 import com.veriledger.identity.dto.AuthResponse;
 import com.veriledger.identity.dto.RegisterRequest;
 import com.veriledger.identity.entity.Role;
@@ -40,6 +42,12 @@ class TransactionRollbackTest {
     @Autowired
     private TransactionRepository transactionRepository;
 
+    @Autowired
+    private AuditEventRepository auditEventRepository;
+
+    @Autowired
+    private OutboxEventRepository outboxEventRepository;
+
     @MockitoSpyBean
     private LedgerEntryRepository ledgerEntryRepository;
 
@@ -52,6 +60,8 @@ class TransactionRollbackTest {
 
         long txCountBefore = transactionRepository.count();
         long entryCountBefore = ledgerEntryRepository.count();
+        long auditCountBefore = auditEventRepository.count();
+        long outboxCountBefore = outboxEventRepository.count();
 
         doThrow(new RuntimeException("Simulated ledger persistence failure"))
                 .when(ledgerEntryRepository).saveAll(anyIterable());
@@ -66,6 +76,8 @@ class TransactionRollbackTest {
 
         assertThat(transactionRepository.count()).isEqualTo(txCountBefore);
         assertThat(ledgerEntryRepository.count()).isEqualTo(entryCountBefore);
+        assertThat(auditEventRepository.count()).isEqualTo(auditCountBefore);
+        assertThat(outboxEventRepository.count()).isEqualTo(outboxCountBefore);
         assertThat(transactionRepository.findByIdempotencyKey(key)).isEmpty();
     }
 }

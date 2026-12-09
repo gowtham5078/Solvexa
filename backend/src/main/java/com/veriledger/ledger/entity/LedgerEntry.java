@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreRemove;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
 
@@ -43,8 +45,17 @@ public class LedgerEntry {
     @Column(name = "amount_minor", nullable = false, updatable = false)
     private long amountMinor;
 
+    @Column(name = "ledger_sequence", nullable = false, unique = true, updatable = false)
+    private long ledgerSequence;
+
+    @Column(name = "currency", nullable = false, updatable = false, length = 3)
+    private String currency;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "posted_at", nullable = false, updatable = false)
+    private Instant postedAt;
 
     protected LedgerEntry() {
     }
@@ -54,17 +65,55 @@ public class LedgerEntry {
             LedgerAccount ledgerAccount,
             EntrySide entrySide,
             long amountMinor) {
+        this(transaction, ledgerAccount, entrySide, amountMinor,
+                ledgerAccount != null ? ledgerAccount.getCurrency() : null, null);
+    }
+
+    public LedgerEntry(
+            FinancialTransaction transaction,
+            LedgerAccount ledgerAccount,
+            EntrySide entrySide,
+            long amountMinor,
+            String currency,
+            Instant postedAt) {
+        this(transaction, ledgerAccount, entrySide, amountMinor, 0L, currency, postedAt);
+    }
+
+    public LedgerEntry(
+            FinancialTransaction transaction,
+            LedgerAccount ledgerAccount,
+            EntrySide entrySide,
+            long amountMinor,
+            long ledgerSequence,
+            String currency,
+            Instant postedAt) {
         this.transaction = transaction;
         this.ledgerAccount = ledgerAccount;
         this.entrySide = entrySide;
         this.amountMinor = amountMinor;
+        this.ledgerSequence = ledgerSequence;
+        this.currency = currency;
+        this.postedAt = postedAt;
     }
 
     @PrePersist
     void onCreate() {
+        Instant now = Instant.now();
         if (this.createdAt == null) {
-            this.createdAt = Instant.now();
+            this.createdAt = now;
         }
+        if (this.postedAt == null) {
+            this.postedAt = this.createdAt;
+        }
+        if (this.currency == null && this.ledgerAccount != null) {
+            this.currency = this.ledgerAccount.getCurrency();
+        }
+    }
+
+    @PreUpdate
+    @PreRemove
+    void rejectMutation() {
+        throw new IllegalStateException("Posted ledger entries are immutable and cannot be modified or deleted");
     }
 
     public UUID getId() {
@@ -87,7 +136,19 @@ public class LedgerEntry {
         return amountMinor;
     }
 
+    public long getLedgerSequence() {
+        return ledgerSequence;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getPostedAt() {
+        return postedAt;
     }
 }

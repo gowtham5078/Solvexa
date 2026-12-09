@@ -1,55 +1,94 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { extractApiErrorMessage, fetchMyAccounts, withdrawFunds } from '../api/client';
-import type { AccountResponse, TransactionResponse } from '../types/api';
+import {
+  extractApiErrorMessage,
+  fetchAccountBalance,
+  fetchMyAccounts,
+  withdrawFunds,
+} from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
+import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../context/ToastContext';
+import type { AccountBalanceResponse, AccountResponse, TransactionResponse } from '../types/api';
 import { createIdempotencyKey, formatMinorUnits, parseMajorToMinorUnits } from '../utils/currency';
 
 export function WithdrawalPage() {
+  const { showToast } = useToast();
   const [accounts, setAccounts] = useState<AccountResponse[]>([]);
+  const [balances, setBalances] = useState<Record<string, AccountBalanceResponse>>({});
   const [accountId, setAccountId] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(() => createIdempotencyKey());
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<TransactionResponse | null>(null);
 
+  const loadAccountsAndBalances = async () => {
+    try {
+      const list = await fetchMyAccounts();
+      const activeAccounts = list.filter((a) => a.status === 'ACTIVE');
+      setAccounts(activeAccounts);
+      if (activeAccounts.length > 0 && !accountId) {
+        setAccountId(activeAccounts[0].id);
+      }
+      const entries = await Promise.all(
+        activeAccounts.map(async (acc) => {
+          try {
+            return [acc.id, await fetchAccountBalance(acc.id)] as const;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const next: Record<string, AccountBalanceResponse> = {};
+      for (const item of entries) {
+        if (item) next[item[0]] = item[1];
+      }
+      setBalances(next);
+    } finally {
+      setLoadingAccounts(false);
+    }
+  };
+
   useEffect(() => {
-    fetchMyAccounts()
-      .then((list) => {
-        setAccounts(list);
-        if (list.length > 0) {
-          setAccountId(list[0].id);
-        }
-      })
-      .catch((err) => setError(extractApiErrorMessage(err, 'Unable to load accounts')));
+    loadAccountsAndBalances().catch((err) =>
+      setError(extractApiErrorMessage(err, 'Unable to load accounts')),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const selectedBalance = accountId ? balances[accountId]?.balanceMinor ?? null : null;
+  const parsedMinor = parseMajorToMinorUnits(amountInput);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setReceipt(null);
 
-    const amountMinor = parseMajorToMinorUnits(amountInput);
-    if (!amountMinor) {
+    if (!parsedMinor) {
       setError('Enter a valid positive INR amount (up to 2 decimal places).');
       return;
     }
 
     const selected = accounts.find((a) => a.id === accountId);
     if (!selected) {
-      setError('Please select a source account.');
+      setError('Please select an active source account.');
       return;
     }
 
     setSubmitting(true);
     try {
       const tx = await withdrawFunds(
-        { accountId: selected.id, amountMinor, currency: selected.currency },
+        { accountId: selected.id, amountMinor: parsedMinor, currency: selected.currency },
         idempotencyKey,
       );
       setReceipt(tx);
       setAmountInput('');
       setIdempotencyKey(createIdempotencyKey());
+      showToast(`Withdrew ${formatMinorUnits(tx.amountMinor, tx.currency)}`, 'success');
+      await loadAccountsAndBalances();
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Withdrawal failed'));
     } finally {
@@ -60,24 +99,49 @@ export function WithdrawalPage() {
   return (
     <section className="card form-card">
       <h1>Withdraw Funds</h1>
-      <p className="subtitle">Withdraw available funds from an active VeriLedger account.</p>
+      <p className="subtitle" style={{ marginBottom: '1rem' }}>
+        Withdraw settled funds from an active ledger-backed account (overdraft prevented atomically).
+      </p>
 
-      {accounts.length === 0 ? (
-        <p className="subtitle">
-          Open an account from your <Link to="/dashboard">Dashboard</Link> first.
-        </p>
+      {loadingAccounts ? (
+        <LoadingSkeleton rows={3} />
+      ) : accounts.length === 0 ? (
+        <AlertBanner tone="warn">
+          No active INR account found. Open an account from your <Link to="/dashboard">Customer Portal</Link>.
+        </AlertBanner>
       ) : (
         <form className="form-stack" onSubmit={handleSubmit}>
           <label className="field">
-            <span>Source Account</span>
+            <span>Source Active Account</span>
             <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.accountNumber} ({acc.currency})
+                  {acc.accountNumber} ({acc.currency}) — Bal:{' '}
+                  {balances[acc.id] ? formatMinorUnits(balances[acc.id].balanceMinor, acc.currency) : '...'}
                 </option>
               ))}
             </select>
           </label>
+
+          {selectedBalance !== null && (
+            <div className="status-panel" style={{ marginTop: 0 }}>
+              <div className="kpi-top">
+                <span className="subtitle">Available Balance</span>
+                <strong className="num">{formatMinorUnits(selectedBalance, 'INR')}</strong>
+              </div>
+              {parsedMinor && (
+                <div className="kpi-top" style={{ marginTop: 4 }}>
+                  <span className="subtitle">Projected Remaining Balance</span>
+                  <strong
+                    className="num"
+                    style={{ color: selectedBalance - parsedMinor < 0 ? '#b91c1c' : '#0f172a' }}
+                  >
+                    {formatMinorUnits(selectedBalance - parsedMinor, 'INR')}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
 
           <label className="field">
             <span>Amount (INR)</span>
@@ -91,27 +155,31 @@ export function WithdrawalPage() {
             />
           </label>
 
-          <div className="field">
-            <span>Idempotency Key</span>
+          <label className="field">
+            <span>Idempotency Key (Preserved Across Retries)</span>
             <input type="text" value={idempotencyKey} readOnly className="mono" />
-          </div>
+          </label>
 
-          {error && <p className="status-error">{error}</p>}
+          {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
           <button type="submit" className="btn-primary" disabled={submitting}>
-            {submitting ? 'Processing Withdrawal...' : 'Withdraw Funds'}
+            {submitting ? 'Submitting Withdrawal...' : 'Confirm Withdrawal'}
           </button>
         </form>
       )}
 
       {receipt && (
         <div className="status-panel">
-          <h2>Withdrawal Receipt</h2>
-          <p>
-            Withdrew <strong>{formatMinorUnits(receipt.amountMinor, receipt.currency)}</strong> from{' '}
-            <span className="mono">{receipt.sourceAccountNumber}</span>.
-          </p>
-          <Link to="/transactions">View Transaction History</Link>
+          <div className="kpi-top" style={{ marginBottom: '0.5rem' }}>
+            <strong>Withdrawal Settled</strong>
+            <StatusBadge status={receipt.status} />
+          </div>
+          <dl className="status-grid">
+            <dt>Transaction ID</dt>
+            <dd className="mono">{receipt.id}</dd>
+            <dt>Debited Amount</dt>
+            <dd className="num">{formatMinorUnits(receipt.amountMinor, receipt.currency)}</dd>
+          </dl>
         </div>
       )}
     </section>

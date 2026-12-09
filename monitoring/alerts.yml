@@ -1,0 +1,59 @@
+groups:
+  - name: solvexa-critical-alerts
+    rules:
+      - alert: SolvexaAuditChainTampered
+        expr: veriledger_audit_chain_valid == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit hash chain integrity failure detected"
+          description: "Periodic verification reported broken audit chain on Solvexa backend."
+
+      - alert: SolvexaReconciliationDiscrepancy
+        expr: increase(veriledger_reconciliation_discrepancies_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Double-entry ledger or snapshot reconciliation discrepancy detected"
+
+      - alert: SolvexaProofVerificationFailure
+        expr: increase(veriledger_zk_proof_verifications_total{outcome!="VERIFIED_SOLVENT"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ZK solvency proof verification returned non-solvent or invalid outcome"
+
+      - alert: SolvexaOutboxPublishFailures
+        expr: increase(veriledger_outbox_failed_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Kafka transactional outbox publish failures detected"
+
+      - alert: SolvexaKafkaDltMessages
+        expr: increase(veriledger_kafka_dlt_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: high
+        annotations:
+          summary: "Messages routed to Kafka dead-letter topics"
+
+      - alert: SolvexaHikariPoolSaturation
+        expr: hikaricp_connections_pending > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL HikariCP connection pool has pending waiters"
+
+      - alert: SolvexaBackendDown
+        expr: up{job="veriledger-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Solvexa Spring Boot backend is unreachable"

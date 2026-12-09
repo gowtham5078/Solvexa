@@ -1,0 +1,11 @@
+{
+  "name": "veriledger-bank-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Ed25519 bank asset attestation simulator for VeriLedger MVP",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/simulator.test.mjs"
+  }
+}
