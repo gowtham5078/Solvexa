@@ -1,0 +1,11 @@
+.git
+.github
+.env
+docs
+monitoring
+*.md
+**/node_modules
+backend/target
+backend/data
+frontend/dist
+zk-engine/tmp
